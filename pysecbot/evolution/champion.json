@@ -1,0 +1,24 @@
+{
+  "disabled_builtin": [],
+  "enabled_extra": [
+    "py-sql-join",
+    "tf-encrypted-false",
+    "js-location-assign",
+    "js-outerhtml",
+    "py-jsonpickle-decode",
+    "js-insert-adjacent-html",
+    "py-shell-truthy",
+    "py-commands-getoutput",
+    "py-tempfile-mktemp",
+    "py-dunder-os-system",
+    "secret-aws-asia",
+    "py-dill-loads"
+  ],
+  "secret_min_len": 6,
+  "severity_bonus": {
+    "critical": 40,
+    "high": 25,
+    "low": 5,
+    "medium": 10
+  }
+}

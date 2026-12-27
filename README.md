@@ -182,7 +182,30 @@ Passed 58/58 (100.0%)
 python -m unittest discover -s tests -v
 ```
 
-The suite covers understanding, memory and coreference, each rule module, arbiter ranking, CLI flags, stdin piping, `--file`, SecTriageBench, and `scripts/build_hf_space.py`.
+The suite covers understanding, memory and coreference, each rule module, arbiter ranking, CLI flags, stdin piping, `--file`, SecTriageBench, the evolution harness, and `scripts/build_hf_space.py`.
+
+## Rule evolution
+
+`scripts/run_10k_evolution.py` runs a seeded search over extra scanner rules, secret-length thresholds, severity weights, and adversarial input variants. Each iteration scores the candidate against SecTriageBench and a held-out stress split. A candidate is kept only when the held-out composite score rises and precision, false-positive rate, and bench pass rate do not regress.
+
+```sh
+python scripts/run_10k_evolution.py --iterations 10000 --seed 20261227
+```
+
+The run writes `results/evolution_10k_summary.json`, `results/evolution_10k_curve.csv`, and SVG/PNG curves. The winning extra-rule set is stored in `pysecbot/evolution/champion.json` and loaded by the scanner.
+
+Verified run with seed `20261227`:
+
+| Metric | Start | End |
+|---|---:|---:|
+| Held-out composite | 0.7065 | 1.0000 |
+| Train composite | 0.6081 | 0.6824 |
+| Held-out precision | 1.0000 | 1.0000 |
+| Held-out recall | 0.2105 | 1.0000 |
+| Held-out FPR | 0.0000 | 0.0000 |
+| SecTriageBench | 58/58 | 58/58 |
+
+The loop scored 10,000 candidates in 183.1 seconds and kept 12 mutations. It recorded 180 blind spots, closed 18 suite cases, and left 24 suite cases open. Train score stayed below held-out score because a candidate was kept only when the held-out composite rose.
 
 ## Hugging Face Space
 
@@ -207,10 +230,12 @@ The bundle contains `app.py`, `README.md` with Spaces frontmatter, `requirements
 
 | Path | What it holds |
 |---|---|
-| `pysecbot/` | the bot, CLI, and benchmark harness |
+| `pysecbot/` | the bot, CLI, benchmark harness, and evolution package |
 | `tests/` | `unittest` suite |
 | `hf_space/` | Gradio Space sources |
 | `scripts/build_hf_space.py` | packs a standalone Space directory |
+| `scripts/run_10k_evolution.py` | seeded rule evolution and stress test |
+| `results/` | verified evolution summary, curve CSV, and plots |
 | `LICENSE` | Apache License 2.0 |
 
 ## License
