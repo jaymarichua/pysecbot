@@ -92,13 +92,15 @@ class EvolutionLoopTests(unittest.TestCase):
     def test_short_loop_is_seeded_and_writes_artifacts(self):
         out_dir = tempfile.mkdtemp()
         first = run_evolution(
-            iterations=24,
+            max_iterations=24,
+            patience=300,
             seed=99,
             out_dir=out_dir,
             write_champion=False,
         )
         second = run_evolution(
-            iterations=24,
+            max_iterations=24,
+            patience=300,
             seed=99,
             out_dir=None,
             write_champion=False,
@@ -108,12 +110,14 @@ class EvolutionLoopTests(unittest.TestCase):
             first["champion"]["enabled_extra"],
             second["champion"]["enabled_extra"],
         )
+        self.assertEqual(first["iterations"], 24)
+        self.assertFalse(first["stopped_early"])
         self.assertGreaterEqual(first["end"]["heldout_score"], first["start"]["heldout_score"])
         self.assertEqual(first["end"]["bench_passed"], first["end"]["bench_total"])
-        csv_path = os.path.join(out_dir, "evolution_10k_curve.csv")
-        svg_path = os.path.join(out_dir, "evolution_10k_curve.svg")
-        png_path = os.path.join(out_dir, "evolution_10k_curve.png")
-        summary_path = os.path.join(out_dir, "evolution_10k_summary.json")
+        csv_path = os.path.join(out_dir, "evolution_curve.csv")
+        svg_path = os.path.join(out_dir, "evolution_curve.svg")
+        png_path = os.path.join(out_dir, "evolution_curve.png")
+        summary_path = os.path.join(out_dir, "evolution_summary.json")
         self.assertTrue(os.path.isfile(csv_path))
         self.assertTrue(os.path.isfile(svg_path))
         self.assertTrue(os.path.isfile(png_path))
@@ -127,6 +131,20 @@ class EvolutionLoopTests(unittest.TestCase):
         with open(png_path, "rb") as handle:
             magic = handle.read(8)
         self.assertEqual(magic, b"\x89PNG\r\n\x1a\n")
+
+    def test_early_stop_after_patience(self):
+        summary = run_evolution(
+            max_iterations=80,
+            patience=8,
+            seed=20261227,
+            out_dir=None,
+            write_champion=False,
+        )
+        self.assertTrue(summary["stopped_early"])
+        self.assertEqual(summary["stop_reason"], "patience")
+        self.assertLess(summary["iterations"], 80)
+        self.assertGreater(summary["kept_mutations"], 0)
+        self.assertGreater(summary["end"]["heldout_score"], summary["start"]["heldout_score"])
 
 
 if __name__ == "__main__":

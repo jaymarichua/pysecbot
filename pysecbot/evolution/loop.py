@@ -1,4 +1,4 @@
-"""Unattended seeded evolution loop."""
+"""Unattended seeded evolution loop with held-out early stopping."""
 
 import csv
 import json
@@ -19,6 +19,9 @@ from pysecbot.evolution.score import evaluate_genome, should_keep
 from pysecbot.evolution.stress import split_cases
 from pysecbot.modules.scanner import scan_snippet
 
+
+DEFAULT_MAX_ITERATIONS = 2000
+DEFAULT_PATIENCE = 300
 
 CSV_FIELDS = (
     "iteration",
@@ -48,12 +51,23 @@ def _blind_spots(cases):
 
 
 def run_evolution(
-    iterations=10000,
+    max_iterations=DEFAULT_MAX_ITERATIONS,
+    patience=DEFAULT_PATIENCE,
     seed=20261227,
     out_dir="results",
     input_mutation_rate=0.25,
     write_champion=True,
+    iterations=None,
 ):
+    if iterations is not None:
+        max_iterations = iterations
+    max_iterations = int(max_iterations)
+    patience = int(patience)
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be >= 1")
+    if patience < 1:
+        raise ValueError("patience must be >= 1")
+
     rng = random.Random(seed)
     train_cases, held_cases = split_cases(seed=seed)
     champion_genome = baseline_genome()
@@ -66,7 +80,12 @@ def run_evolution(
     started = time.perf_counter()
 
     champion_eval = start_eval
-    for iteration in range(1, int(iterations) + 1):
+    last_improve_iteration = 0
+    improved_once = False
+    stopped_early = False
+    stop_reason = "max_iterations"
+
+    for iteration in range(1, max_iterations + 1):
         iter_started = time.perf_counter()
         kind = "rule"
         candidate_genome = champion_genome
@@ -94,6 +113,8 @@ def run_evolution(
                 champion_genome = copy_genome(candidate_genome)
                 champion_eval = candidate_eval
                 kept_count += 1
+                last_improve_iteration = iteration
+                improved_once = True
                 set_active_genome(champion_genome)
 
         latency_ms = (time.perf_counter() - iter_started) * 1000.0
@@ -114,6 +135,12 @@ def run_evolution(
             }
         )
 
+        if improved_once and (iteration - last_improve_iteration) >= patience:
+            stopped_early = True
+            stop_reason = "patience"
+            break
+
+    iterations_run = len(trajectory)
     runtime_s = time.perf_counter() - started
     set_active_genome(champion_genome)
     end_eval = evaluate_genome(champion_genome, train_cases, held_cases, seed=seed)
@@ -124,20 +151,25 @@ def run_evolution(
     if out_dir:
         if not os.path.isdir(out_dir):
             os.makedirs(out_dir)
-        csv_path = os.path.join(out_dir, "evolution_10k_curve.csv")
+        csv_path = os.path.join(out_dir, "evolution_curve.csv")
         with open(csv_path, "w") as handle:
             writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
             writer.writeheader()
             for row in trajectory:
                 writer.writerow(row)
-        write_svg(trajectory, os.path.join(out_dir, "evolution_10k_curve.svg"))
-        write_png(trajectory, os.path.join(out_dir, "evolution_10k_curve.png"))
+        write_svg(trajectory, os.path.join(out_dir, "evolution_curve.svg"))
+        write_png(trajectory, os.path.join(out_dir, "evolution_curve.png"))
         summary = {
             "seed": seed,
-            "iterations": int(iterations),
+            "max_iterations": max_iterations,
+            "patience": patience,
+            "iterations": iterations_run,
+            "stopped_early": stopped_early,
+            "stop_reason": stop_reason,
+            "last_improve_iteration": last_improve_iteration,
             "runtime_s": runtime_s,
             "kept_mutations": kept_count,
-            "discarded": int(iterations) - kept_count,
+            "discarded": iterations_run - kept_count,
             "input_perturbations": sum(1 for row in trajectory if row["kind"] == "input"),
             "rule_mutations": sum(1 for row in trajectory if row["kind"] == "rule"),
             "start": {
@@ -171,14 +203,18 @@ def run_evolution(
             "held_cases": len(held_cases),
             "verified": True,
         }
-        summary_path = os.path.join(out_dir, "evolution_10k_summary.json")
+        summary_path = os.path.join(out_dir, "evolution_summary.json")
         with open(summary_path, "w") as handle:
             json.dump(summary, handle, indent=2, sort_keys=True)
             handle.write("\n")
     else:
         summary = {
             "seed": seed,
-            "iterations": int(iterations),
+            "max_iterations": max_iterations,
+            "patience": patience,
+            "iterations": iterations_run,
+            "stopped_early": stopped_early,
+            "stop_reason": stop_reason,
             "runtime_s": runtime_s,
             "kept_mutations": kept_count,
             "start": start_eval,
