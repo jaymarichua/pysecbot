@@ -5,6 +5,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from pysecbot.evolution.config import compiled_extra_rules, get_active_genome
 from pysecbot.types import Finding
 from pysecbot.understanding.codeblocks import detect_language
 
@@ -313,7 +314,8 @@ class PythonScanner(ast.NodeVisitor):
 
     def visit_Assign(self, node):
         value = _const_str(node.value)
-        if value and len(value) >= 6:
+        min_len = int(get_active_genome().get("secret_min_len") or 6)
+        if value and len(value) >= min_len:
             for target in node.targets:
                 name = ""
                 if isinstance(target, ast.Name):
@@ -661,6 +663,33 @@ def _dedupe(findings):
     return unique
 
 
+def _apply_genome(findings, code, language):
+    # type: (List[Finding], str, str) -> List[Finding]
+    genome = get_active_genome()
+    disabled = set(genome.get("disabled_builtin") or [])
+    kept = [item for item in findings if item.rule_id not in disabled]
+    lang = language or "unknown"
+    for spec, pattern in compiled_extra_rules(genome):
+        languages = spec.get("languages") or ()
+        if lang not in languages and "unknown" not in languages:
+            continue
+        match = pattern.search(code or "")
+        if not match:
+            continue
+        kept.append(
+            _finding(
+                spec["id"],
+                spec["cwe"],
+                spec["title"],
+                spec["severity"],
+                match.group(0),
+                spec["remediation"],
+                lang,
+            )
+        )
+    return _dedupe(kept)
+
+
 def scan_snippet(code, language=""):
     # type: (str, str) -> List[Finding]
     if not code or not code.strip():
@@ -685,7 +714,7 @@ def scan_snippet(code, language=""):
     if lang != "unknown":
         extra = scan_generic(code) if not findings else []
         findings = _dedupe(findings + extra)
-    return findings
+    return _apply_genome(findings, code, lang)
 
 
 def scan_blocks(blocks):

@@ -1,11 +1,18 @@
 """Triage pasted Python, JavaScript, SQL, Terraform, and IAM snippets."""
 
 from pysecbot.compose.formatter import format_findings
+from pysecbot.evolution.config import get_active_genome
 from pysecbot.modules.scanner import scan_blocks
 from pysecbot.types import CandidateReply
 
 
 SEVERITY_BONUS = {"critical": 40, "high": 25, "medium": 10, "low": 5}
+
+
+def _severity_bonus():
+    genome = get_active_genome()
+    bonus = genome.get("severity_bonus") or SEVERITY_BONUS
+    return bonus
 
 
 def propose(understood, session):
@@ -21,7 +28,7 @@ def propose(understood, session):
 
     if findings:
         top = findings[0]
-        score = 8600 + SEVERITY_BONUS.get(top.severity, 0) + min(len(findings), 5) * 5
+        score = 8600 + _severity_bonus().get(top.severity, 0) + min(len(findings), 5) * 5
         if intent == "remediate":
             score -= 400  # let remediation speak when the user asked for a fix
         text = format_findings(findings, language=language, resolved=resolved, session=session)
